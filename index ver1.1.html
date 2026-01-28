@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>T.A - Interactive Experience</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000000; font-family: 'Segoe UI', sans-serif; }
+        #canvas-container { width: 100%; height: 100vh; display: block; }
+        
+        #ui-layer {
+            position: absolute; bottom: 30px; width: 100%;
+            text-align: center; pointer-events: none; z-index: 100;
+        }
+        
+        .guide { 
+            color: rgba(255, 255, 255, 0.6); 
+            font-size: 13px; 
+            margin-bottom: 20px; 
+            text-shadow: 0 2px 4px black;
+        }
+
+        button {
+            pointer-events: auto; cursor: pointer;
+            background: linear-gradient(to bottom, #1976D2, #0D47A1); 
+            color: #FFF; border: 2px solid #E91E63;
+            padding: 15px 50px; border-radius: 30px; 
+            font-weight: 800; font-size: 16px;
+            box-shadow: 0 0 30px rgba(25, 118, 210, 0.6);
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.05); } 100% { transform: scale(1); } }
+
+        #camera-preview {
+            position: absolute; top: 15px; right: 15px;
+            width: 120px; height: 90px;
+            border: 2px solid rgba(2, 119, 189, 0.6); 
+            transform: scaleX(-1); opacity: 0.6; border-radius: 8px;
+        }
+        
+        #copyright {
+            position: absolute;
+            bottom: 10px;
+            right: 15px;
+            color: rgba(255, 255, 255, 0.3);
+            font-size: 12px;
+            z-index: 100;
+            font-family: sans-serif;
+            pointer-events: none;
+            font-style: italic;
+        }
+
+        #error-log { display: none; position: absolute; top: 0; left: 0; color: red; background: rgba(0,0,0,0.8); z-index: 999; padding: 10px; }
+        
+        #photo-nav {
+            position: absolute;
+            top: 50%;
+            right: 20px;
+            transform: translateY(-50%);
+            display: none;
+            flex-direction: column;
+            gap: 8px;
+            z-index: 100;
+        }
+        .nav-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: rgba(2, 119, 189, 0.3);
+            border: 2px solid rgba(2, 119, 189, 0.5);
+            transition: all 0.3s;
+        }
+        .nav-dot.active {
+            background: #0277BD;
+            border-color: #4FC3F7;
+            box-shadow: 0 0 10px #4FC3F7;
+            transform: scale(1.5);
+        }
+    </style>
+</head>
+<body>
+    <div id="error-log"></div>
+    
+    <div id="ui-layer">
+        <div class="guide">
+            🖐 <b>Open:</b> Explode &nbsp;|&nbsp; ✌️ <b>Peace (V):</b> Love &nbsp;|&nbsp; ✊ <b>Fist:</b> T.A Logo<br>
+            👐 <b>2 Hands Close:</b> Normal Speed &nbsp;|&nbsp; 👐 <b>2 Hands Wide:</b> Fast Scroll (20 Images)
+        </div>
+        <button id="btnStart" onclick="startSystem()">START T.A</button>
+    </div>
+
+    <div id="copyright">© T.A Interactive Experience</div>
+
+    <div id="photo-nav"></div>
+
+    <div id="canvas-container"></div>
+    <video class="input_video" style="display:none"></video>
+    <canvas id="camera-preview"></canvas>
+
+    <script>
+        // ==========================================
+        // 1. RESOURCES CONFIG
+        // ==========================================
+        const loader = new THREE.TextureLoader();
+        
+        // Google Drive Links - Thay YOUR_FILE_ID bằng ID thực tế từ Google Drive
+        // Cách lấy ID: Share link có dạng https://drive.google.com/file/d/YOUR_FILE_ID/view
+        // Copy phần YOUR_FILE_ID và thay vào bên dưới
+const photoFiles = [
+    'https://lh3.googleusercontent.com/d/1X1fQuokkynCK8T9GTwJzGDVxh_ZORM9_',
+    'https://lh3.googleusercontent.com/d/1IxzwjhMG4d2xlHaMu0hQpSVkToLouJCK',
+    'https://lh3.googleusercontent.com/d/1KKDm8ZCkuOQOm4hKPq8ngshCjj3DMiF2',
+    'https://lh3.googleusercontent.com/d/1smy5shGmnJvkV1oGhW-ahWPrYaTELcKR',
+    'https://lh3.googleusercontent.com/d/1jea9PzkAXlbEP9WOb_L1_cicMgDdn33T',
+    'https://lh3.googleusercontent.com/d/1SKyYFOAXTzKQletthsLX3T31ukKKNAmM',
+    'https://lh3.googleusercontent.com/d/1cUPuyHiN00Jmz-2yxMo5t7UK22HBY5xD',
+    'https://lh3.googleusercontent.com/d/1nBCiilTI7Ts_de_SijAQ7yv3A0uWEsIG',
+    'https://lh3.googleusercontent.com/d/1ps5evqDhdpFop0t_dYiz5a6gAgsZmsCZ',
+    'https://lh3.googleusercontent.com/d/1qu95xxT97g3-zxasRFfWgUsoD_YuWUyH',
+    'https://lh3.googleusercontent.com/d/1CPRc8VVTMXsERmYJiff474rnhm_PhTjX',
+    'https://lh3.googleusercontent.com/d/1jex0UAXVsHsL5iqSd56j6vl7NniVBd49',
+    'https://lh3.googleusercontent.com/d/1DOwcVOZKCR64ItsAKvcjYKecmN2YFyXK',
+    'https://lh3.googleusercontent.com/d/1QWlY4ariADtABDuWWJpap9ghIKfAuWoV',
+    'https://lh3.googleusercontent.com/d/1RtqOej2TZAVQsq6JUoifL2xpLZ5_xM3I',
+    'https://lh3.googleusercontent.com/d/1ctVAMLdeLdwoZdqmsRzrdxbjRbzMaUY-',
+    'https://lh3.googleusercontent.com/d/1K6UgqG2u7b6IFg72ERVeF9wkzYYZ6NKB',
+    'https://lh3.googleusercontent.com/d/1H57UrO1xomYQk4zkt6ajWb6DltoClDzH',
+    'https://lh3.googleusercontent.com/d/15sqSV6Qi2RNxlPWmhlJ3_QcNCCLeGIkG',
+    'https://lh3.googleusercontent.com/d/1I5pyPIxPmIwgVeLO0BrqA_xnv3TS7Fj1'
+];
+
+        
+        const photoTextures = [];
+        photoFiles.forEach((f, i) => photoTextures[i] = loader.load(f));
+
+        function createCustomTexture(type) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128; canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+            const cx = 64, cy = 64;
+
+            if (type === 'circle_light') {
+                // Light blue for upper arc
+                const grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, 50);
+                grd.addColorStop(0, '#FFFFFF'); 
+                grd.addColorStop(0.3, '#4FC3F7'); 
+                grd.addColorStop(0.7, '#0288D1');
+                grd.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = grd; ctx.fillRect(0,0,128,128);
+
+            } else if (type === 'circle_dark') {
+                // Dark blue/navy for lower arc
+                const grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, 50);
+                grd.addColorStop(0, '#1976D2'); 
+                grd.addColorStop(0.5, '#0D47A1'); 
+                grd.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = grd; ctx.fillRect(0,0,128,128);
+
+            } else if (type === 'letter_blue') {
+                // Blue glow for T and A letters
+                const grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, 40);
+                grd.addColorStop(0, '#FFFFFF'); 
+                grd.addColorStop(0.2, '#42A5F5'); 
+                grd.addColorStop(0.6, '#1976D2');
+                grd.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = grd; ctx.fillRect(0,0,128,128);
+
+            } else if (type === 'star_red') {
+                // Red glow for star
+                const grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, 50);
+                grd.addColorStop(0, '#FFFFFF'); 
+                grd.addColorStop(0.2, '#FF5252'); 
+                grd.addColorStop(0.6, '#D32F2F'); 
+                grd.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = grd; ctx.fillRect(0,0,128,128);
+
+            } else if (type === 'trail') {
+                // Trail lines from A
+                const grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, 40);
+                grd.addColorStop(0, '#81D4FA'); 
+                grd.addColorStop(0.5, '#0288D1');
+                grd.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = grd; ctx.fillRect(0,0,128,128);
+            }
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        const textures = {
+            circleLight: createCustomTexture('circle_light'),
+            circleDark: createCustomTexture('circle_dark'),
+            letterBlue: createCustomTexture('letter_blue'),
+            starRed: createCustomTexture('star_red'),
+            trail: createCustomTexture('trail')
+        };
+
+        // ==========================================
+        // 2. SYSTEM CONFIG
+        // ==========================================
+        const CONFIG = {
+            circleCount: 600,    // Outer circle
+            letterCount: 1200,   // T and A letters
+            starCount: 200,      // Red star
+            trailCount: 300,     // Trail lines
+            explodeRadius: 65,  
+            photoOrbitRadius: 25,
+            logoHeight: 50,
+            logoWidth: 70
+        };
+
+        let scene, camera, renderer;
+        let groupCircle, groupLetter, groupStar, groupTrail; 
+        let photoMeshes = [];    
+        let titleMesh, loveMesh;
+        
+        let state = 'LOGO'; 
+        let selectedIndex = 0;
+        let handX = 0.5;
+        let scrollVelocity = 0;
+        let targetRotation = 0;
+        let currentRotation = 0;
+        let lastHandX = 0.5;
+        let handSpeedMultiplier = 1.0;
+
+        // ==========================================
+        // 3. THREE.JS SYSTEM
+        // ==========================================
+        function init3D() {
+            const container = document.getElementById('canvas-container');
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x000000, 0.002);
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 1000);
+            camera.position.z = 100;
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.appendChild(renderer.domElement);
+
+            // Create separate particle systems for each logo component
+            groupCircle = createParticleSystem('circle', CONFIG.circleCount, 2.5);
+            groupLetter = createParticleSystem('letter', CONFIG.letterCount, 2.8); 
+            groupStar = createParticleSystem('star', CONFIG.starCount, 3.5); 
+            groupTrail = createParticleSystem('trail', CONFIG.trailCount, 2.0); 
+
+            createPhotos();
+            createDecorations();
+            animate();
+        }
+
+        function createParticleSystem(type, count, size) {
+            const pPositions = [];
+            const pExplodeTargets = [];
+            const pTreeTargets = [];
+            const pHeartTargets = [];
+            const sizes = []; 
+            const phases = []; 
+            
+            for(let i=0; i<count; i++) {
+                // === T.A LOGO - Based on actual logo image ===
+                let lx, ly, lz;
+                const scale = 1.3;
+                
+                if (type === 'circle') {
+                    // OUTER CIRCLE - Gradient blue ring
+                    const angle = Math.random() * Math.PI * 2;
+                    const radius = 37 + Math.random() * 5;
+                    lx = radius * Math.cos(angle) * scale;
+                    ly = radius * Math.sin(angle) * scale;
+                    lz = (Math.random() - 0.5) * 3;
+                    
+                } else if (type === 'letter') {
+                    // LETTERS T and A
+                    const letterRand = Math.random();
+                    
+                    if (letterRand < 0.45) {
+                        // LETTER T (left side)
+                        const tRand = Math.random();
+                        if (tRand < 0.3) {
+                            // Top horizontal bar
+                            lx = (-30 + Math.random() * 20) * scale;
+                            ly = (13 + Math.random() * 3) * scale;
+                        } else {
+                            // Vertical stem
+                            lx = (-21 + Math.random() * 5) * scale;
+                            ly = (-22 + Math.random() * 35) * scale;
+                        }
+                    } else {
+                        // LETTER A (right side)
+                        const aRand = Math.random();
+                        if (aRand < 0.4) {
+                            // Left leg of A
+                            const t = Math.random();
+                            lx = (3 + t * 15) * scale;
+                            ly = (-22 + t * 35) * scale;
+                        } else if (aRand < 0.8) {
+                            // Right leg of A
+                            const t = Math.random();
+                            lx = (30 - t * 15) * scale;
+                            ly = (-22 + t * 35) * scale;
+                        } else {
+                            // Horizontal crossbar
+                            lx = (8 + Math.random() * 15) * scale;
+                            ly = (-3 + Math.random() * 3) * scale;
+                        }
+                    }
+                    lz = (Math.random() - 0.5) * 4;
+                    
+                } else if (type === 'star') {
+                    // RED STAR (5-pointed, positioned between T and top)
+                    const starAngle = Math.random() * Math.PI * 2;
+                    const spikes = 5;
+                    const angleStep = (Math.PI * 2) / (spikes * 2);
+                    const whichSpike = Math.floor((starAngle / angleStep));
+                    const isOuter = whichSpike % 2 === 0;
+                    
+                    const outerR = 3.5;
+                    const innerR = 1.5;
+                    const r = (isOuter ? outerR : innerR) * Math.random();
+                    
+                    lx = (-8 + r * Math.cos(starAngle)) * scale;
+                    ly = (8 + r * Math.sin(starAngle)) * scale;
+                    lz = (Math.random() - 0.5) * 2;
+                    
+                } else if (type === 'trail') {
+                    // TRAIL LINES from A (shooting lines effect)
+                    const lineChoice = Math.random();
+                    const t = Math.random();
+                    
+                    if (lineChoice < 0.33) {
+                        // Upper line 1
+                        lx = (18 + t * 25) * scale;
+                        ly = (16 + t * 8) * scale;
+                    } else if (lineChoice < 0.66) {
+                        // Upper line 2
+                        lx = (20 + t * 22) * scale;
+                        ly = (12 + t * 6) * scale;
+                    } else {
+                        // Lower line 3
+                        lx = (22 + t * 18) * scale;
+                        ly = (8 + t * 4) * scale;
+                    }
+                    lz = (Math.random() - 0.5) * 3;
+                }
+                
+                pTreeTargets.push(lx, ly, lz);
+
+                // EXPLODE position
+                const u = Math.random();
+                const v = Math.random();
+                const phi = Math.acos(2 * v - 1);
+                const lam = 2 * Math.PI * u;
+                const rad = CONFIG.explodeRadius * Math.cbrt(Math.random());
+                pExplodeTargets.push(
+                    rad * Math.sin(phi) * Math.cos(lam), 
+                    rad * Math.sin(phi) * Math.sin(lam), 
+                    rad * Math.cos(phi)
+                );
+
+                // HEART position
+                const tHeart = Math.random() * Math.PI * 2;
+                let hx = 16 * Math.pow(Math.sin(tHeart), 3);
+                let hy = 13 * Math.cos(tHeart) - 5 * Math.cos(2*tHeart) - 2 * Math.cos(3*tHeart) - Math.cos(4*tHeart);
+                
+                const rFill = Math.pow(Math.random(), 0.3);
+                hx *= rFill; hy *= rFill;
+                let hz = (Math.random() - 0.5) * 8 * rFill; 
+                
+                const noise = 1.0;
+                hx += (Math.random() - 0.5) * noise;
+                hy += (Math.random() - 0.5) * noise;
+                hz += (Math.random() - 0.5) * noise;
+
+                const scaleH = 2.2;
+                pHeartTargets.push(hx * scaleH, hy * scaleH + 5, hz); 
+
+                // Init positions
+                pPositions.push(pTreeTargets[i*3], pTreeTargets[i*3+1], pTreeTargets[i*3+2]);
+                sizes.push(size);
+                phases.push(Math.random() * Math.PI * 2);
+            }
+
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(pPositions, 3));
+            geo.setAttribute('size', new THREE.Float32BufferAttribute(sizes, 1));
+            
+            // Set colors based on type
+            const colors = new Float32Array(count * 3);
+            const baseColor = new THREE.Color();
+            
+            if(type === 'circle') {
+                // Gradient will be handled in animation
+                baseColor.setHex(0x42A5F5); // Light blue base
+            } else if(type === 'letter') {
+                baseColor.setHex(0x1976D2); // Blue letters
+            } else if(type === 'star') {
+                baseColor.setHex(0xE53935); // Red star
+            } else if(type === 'trail') {
+                baseColor.setHex(0x0288D1); // Blue trails
+            }
+
+            for(let i=0; i<count; i++) {
+                colors[i*3] = baseColor.r;
+                colors[i*3+1] = baseColor.g;
+                colors[i*3+2] = baseColor.b;
+            }
+            geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            
+            geo.userData = { 
+                tree: pTreeTargets, 
+                explode: pExplodeTargets, 
+                heart: pHeartTargets, 
+                phases: phases, 
+                baseColor: baseColor, 
+                baseSize: size
+            };
+
+            // Choose texture based on type
+            let texture;
+            if(type === 'circle') texture = textures.circleLight;
+            else if(type === 'letter') texture = textures.letterBlue;
+            else if(type === 'star') texture = textures.starRed;
+            else texture = textures.trail;
+
+            const mat = new THREE.PointsMaterial({
+                size: size,
+                map: texture,
+                transparent: true, 
+                opacity: 1.0,
+                vertexColors: true, 
+                blending: THREE.AdditiveBlending, 
+                depthWrite: false,
+                sizeAttenuation: true
+            });
+
+            const points = new THREE.Points(geo, mat);
+            scene.add(points);
+            return points;
+        }
+
+        function createPhotos() {
+            const borderMat = new THREE.MeshBasicMaterial({ color: 0x0277BD });
+
+            for(let i=0; i<20; i++) {
+                // Tạo geometry riêng cho mỗi ảnh với aspect ratio đúng
+                // Base size - sẽ scale theo aspect ratio thực tế của ảnh
+                const baseSize = 12; // Tăng từ 8 lên 12 để to hơn
+                
+                // Tạo mesh tạm với kích thước mặc định
+                const geo = new THREE.PlaneGeometry(baseSize, baseSize);
+                const mat = new THREE.MeshBasicMaterial({ 
+                    map: photoTextures[i], 
+                    side: THREE.DoubleSide,
+                    transparent: false
+                });
+                const mesh = new THREE.Mesh(geo, mat);
+                
+                // Border lớn hơn một chút so với ảnh
+                const borderGeo = new THREE.PlaneGeometry(baseSize + 1, baseSize + 1); 
+                const border = new THREE.Mesh(borderGeo, borderMat);
+                border.position.z = -0.1; 
+                mesh.add(border);
+                
+                mesh.visible = false; 
+                mesh.scale.set(0,0,0);
+                mesh.userData.baseSize = baseSize; // Lưu kích thước gốc
+                mesh.userData.aspectRatio = 1; // Default, sẽ update khi texture load
+                
+                scene.add(mesh);
+                photoMeshes.push(mesh);
+                
+                // Update geometry khi texture đã load xong
+                if(photoTextures[i] && photoTextures[i].image) {
+                    updatePhotoAspectRatio(mesh, photoTextures[i], i);
+                }
+            }
+        }
+        
+        function updatePhotoAspectRatio(mesh, texture, index) {
+            if(!texture.image) return;
+            
+            const img = texture.image;
+            const aspectRatio = img.width / img.height;
+            mesh.userData.aspectRatio = aspectRatio;
+            
+            const baseSize = mesh.userData.baseSize;
+            let width, height;
+            
+            if(aspectRatio > 1) {
+                // Landscape - rộng hơn cao
+                width = baseSize;
+                height = baseSize / aspectRatio;
+            } else {
+                // Portrait - cao hơn rộng
+                width = baseSize * aspectRatio;
+                height = baseSize;
+            }
+            
+            // Update geometry với tỷ lệ đúng
+            mesh.geometry.dispose();
+            mesh.geometry = new THREE.PlaneGeometry(width, height);
+            
+            // Update border
+            if(mesh.children[0]) {
+                mesh.children[0].geometry.dispose();
+                mesh.children[0].geometry = new THREE.PlaneGeometry(width + 1, height + 1);
+            }
+        }
+
+        function createDecorations() {
+            // T.A TITLE
+            const canvas = document.createElement('canvas');
+            canvas.width = 1024; canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.font = 'bold 70px "Arial", sans-serif';
+            ctx.fillStyle = '#1976D2'; 
+            ctx.textAlign = 'center';
+            ctx.shadowColor = "#E53935"; 
+            ctx.shadowBlur = 30; 
+            ctx.fillText("CHÚC MỪNG NĂM MỚI 2026", 512, 150);
+            const tex = new THREE.CanvasTexture(canvas);
+            const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, blending: THREE.AdditiveBlending });
+            titleMesh = new THREE.Mesh(new THREE.PlaneGeometry(60, 15), mat);
+            titleMesh.position.set(0, 55, 0);
+            scene.add(titleMesh);
+
+            // LOVE MESSAGE
+            const loveCanvas = document.createElement('canvas');
+            loveCanvas.width = 1024; loveCanvas.height = 256;
+            const lCtx = loveCanvas.getContext('2d');
+            lCtx.font = 'bold 100px "Segoe UI", sans-serif';
+            lCtx.fillStyle = '#E53935'; 
+            lCtx.textAlign = 'center';
+            lCtx.shadowColor = "#1976D2"; 
+            lCtx.shadowBlur = 40; 
+            lCtx.fillText("T.A YÊU BẠN ❤️", 512, 140);
+            const loveTex = new THREE.CanvasTexture(loveCanvas);
+            const loveMat = new THREE.MeshBasicMaterial({ map: loveTex, transparent: true, blending: THREE.AdditiveBlending });
+            loveMesh = new THREE.Mesh(new THREE.PlaneGeometry(70, 18), loveMat);
+            loveMesh.position.set(0, 0, 20);
+            loveMesh.visible = false;
+            scene.add(loveMesh);
+        }
+
+        function updateParticleGroup(group, type, targetState, speed, handRotY, time) {
+            const positions = group.geometry.attributes.position.array;
+            const sizes = group.geometry.attributes.size.array;
+            const colors = group.geometry.attributes.color.array;
+            const phases = group.geometry.userData.phases;
+            const baseColor = group.geometry.userData.baseColor;
+            const baseSize = group.geometry.userData.baseSize;
+            
+            const targetKey = (targetState === 'LOGO') ? 'tree' : (targetState === 'HEART' ? 'heart' : 'explode');
+            const targets = group.geometry.userData[(targetState === 'PHOTO') ? 'explode' : targetKey];
+
+            // Update positions
+            for(let i=0; i<positions.length; i++) {
+                positions[i] += (targets[i] - positions[i]) * speed;
+            }
+            group.geometry.attributes.position.needsUpdate = true;
+            
+            const count = positions.length / 3;
+            
+            if (targetState === 'LOGO') {
+                group.rotation.y += 0.003;
+                
+                for(let i=0; i<count; i++) {
+                    sizes[i] = baseSize;
+                    let brightness = 1.0;
+                    
+                    // Animate based on type
+                    if(type === 'star') {
+                        brightness = 0.6 + 0.4 * Math.sin(time * 4 + phases[i]);
+                    } else if(type === 'circle') {
+                        // Gradient effect on circle
+                        const py = positions[i*3+1];
+                        if(py > 0) {
+                            // Upper arc - lighter blue
+                            const lightColor = new THREE.Color(0x42A5F5);
+                            brightness = 0.8 + 0.2 * Math.sin(time * 2 + phases[i]);
+                            colors[i*3] = lightColor.r * brightness;
+                            colors[i*3+1] = lightColor.g * brightness;
+                            colors[i*3+2] = lightColor.b * brightness;
+                        } else {
+                            // Lower arc - darker blue
+                            const darkColor = new THREE.Color(0x0D47A1);
+                            brightness = 0.7 + 0.3 * Math.sin(time * 2 + phases[i]);
+                            colors[i*3] = darkColor.r * brightness;
+                            colors[i*3+1] = darkColor.g * brightness;
+                            colors[i*3+2] = darkColor.b * brightness;
+                        }
+                        continue;
+                    } else if(type === 'letter') {
+                        brightness = 0.85 + 0.15 * Math.sin(time * 3 + phases[i]);
+                    } else if(type === 'trail') {
+                        brightness = 0.5 + 0.5 * Math.sin(time * 5 + phases[i]);
+                    }
+                    
+                    colors[i*3] = baseColor.r * brightness;
+                    colors[i*3+1] = baseColor.g * brightness;
+                    colors[i*3+2] = baseColor.b * brightness;
+                }
+                group.geometry.attributes.color.needsUpdate = true;
+                group.geometry.attributes.size.needsUpdate = true;
+
+            } else if (targetState === 'HEART') {
+                group.rotation.y = 0;
+                const beatScale = 1 + Math.abs(Math.sin(time * 3)) * 0.15;
+                group.scale.set(beatScale, beatScale, beatScale);
+
+                for(let i=0; i<count; i++) {
+                    colors[i*3] = baseColor.r; 
+                    colors[i*3+1] = baseColor.g; 
+                    colors[i*3+2] = baseColor.b;
+                    if (i % 3 === 0) sizes[i] = baseSize;
+                    else sizes[i] = 0;
+                }
+                group.geometry.attributes.color.needsUpdate = true;
+                group.geometry.attributes.size.needsUpdate = true;
+
+            } else {
+                // EXPLODE
+                group.scale.set(1,1,1);
+                group.rotation.y += (handRotY - group.rotation.y) * 0.1;
+
+                for(let i=0; i<count; i++) {
+                    sizes[i] = baseSize;
+                    let brightness = 0.8 + 0.5 * Math.sin(time * 12 + phases[i]);
+                    colors[i*3] = baseColor.r * brightness;
+                    colors[i*3+1] = baseColor.g * brightness;
+                    colors[i*3+2] = baseColor.b * brightness;
+                }
+                group.geometry.attributes.size.needsUpdate = true;
+                group.geometry.attributes.color.needsUpdate = true;
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const time = Date.now() * 0.001;
+            const speed = 0.08;
+            
+            // Hand tracking with inertia
+            const handDelta = handX - lastHandX;
+            scrollVelocity = handDelta * handSpeedMultiplier * 0.5;
+            lastHandX = handX;
+            
+            targetRotation = (handX - 0.5) * Math.PI * 2 * handSpeedMultiplier;
+            currentRotation += (targetRotation - currentRotation) * 0.15;
+            currentRotation += scrollVelocity;
+            scrollVelocity *= 0.92;
+
+            // Update all particle groups
+            updateParticleGroup(groupCircle, 'circle', state, speed, currentRotation, time);
+            updateParticleGroup(groupLetter, 'letter', state, speed, currentRotation, time);
+            updateParticleGroup(groupStar, 'star', state, speed, currentRotation, time);
+            updateParticleGroup(groupTrail, 'trail', state, speed, currentRotation, time);
+
+            photoMeshes.forEach((mesh, i) => {
+                if(!mesh.material.map && photoTextures[i]) {
+                    mesh.material.map = photoTextures[i]; 
+                    mesh.material.needsUpdate = true;
+                    
+                    // Update aspect ratio khi texture load xong
+                    if(photoTextures[i].image && !mesh.userData.aspectUpdated) {
+                        updatePhotoAspectRatio(mesh, photoTextures[i], i);
+                        mesh.userData.aspectUpdated = true;
+                    }
+                }
+            });
+
+            if (state === 'LOGO') {
+                titleMesh.visible = true; loveMesh.visible = false;
+                titleMesh.scale.lerp(new THREE.Vector3(1,1,1), 0.1);
+                photoMeshes.forEach(m => { m.scale.lerp(new THREE.Vector3(0,0,0), 0.1); m.visible = false; });
+                document.getElementById('photo-nav').style.display = 'none';
+
+            } else if (state === 'HEART') {
+                titleMesh.visible = false; loveMesh.visible = true;
+                photoMeshes.forEach(m => { m.visible = false; });
+                const s = 1 + Math.abs(Math.sin(time*3))*0.1;
+                loveMesh.scale.set(s,s,1);
+                document.getElementById('photo-nav').style.display = 'none';
+
+            } else if (state === 'EXPLODE') {
+                titleMesh.visible = false; loveMesh.visible = false;
+                const baseAngle = groupLetter.rotation.y; 
+                const angleStep = (Math.PI * 2) / 20;
+                let bestIdx = 0; let maxZ = -999;
+                
+                document.getElementById('photo-nav').style.display = 'flex';
+                
+                photoMeshes.forEach((mesh, i) => {
+                    const angle = baseAngle + i * angleStep;
+                    const x = Math.sin(angle) * CONFIG.photoOrbitRadius;
+                    const z = Math.cos(angle) * CONFIG.photoOrbitRadius;
+                    const y = Math.sin(time * 0.5 + i * 0.3) * 2; 
+                    
+                    const inView = z > -15;
+                    mesh.visible = inView;
+                    
+                    if(inView) {
+                        mesh.position.lerp(new THREE.Vector3(x, y, z), 0.1);
+                        mesh.lookAt(camera.position);
+                        if (z > maxZ) { maxZ = z; bestIdx = i; }
+                        
+                        if (z > 5) { 
+                            const ds = 1.0 + (z/CONFIG.photoOrbitRadius)*0.8; 
+                            mesh.scale.lerp(new THREE.Vector3(ds, ds, ds), 0.1);
+                        } else {
+                            mesh.scale.lerp(new THREE.Vector3(0.6, 0.6, 0.6), 0.1);
+                        }
+                    }
+                });
+                selectedIndex = bestIdx;
+                
+                for(let i = 0; i < 20; i++) {
+                    const dot = document.getElementById(`nav-dot-${i}`);
+                    if(dot) {
+                        dot.classList.toggle('active', i === selectedIndex);
+                    }
+                }
+
+            } else if (state === 'PHOTO') {
+                loveMesh.visible = false;
+                document.getElementById('photo-nav').style.display = 'none';
+                photoMeshes.forEach((mesh, i) => {
+                    if (i === selectedIndex) {
+                        mesh.position.lerp(new THREE.Vector3(0, 0, 60), 0.1);
+                        // Tăng scale lên 8x để ảnh to hơn khi zoom
+                        // Aspect ratio đã được giữ nguyên từ geometry
+                        mesh.scale.lerp(new THREE.Vector3(8, 8, 8), 0.1);
+                        mesh.lookAt(camera.position); mesh.rotation.z = 0;
+                    } else {
+                        mesh.scale.lerp(new THREE.Vector3(0,0,0), 0.1);
+                    }
+                });
+            }
+            renderer.render(scene, camera);
+        }
+
+        function startSystem() {
+            document.getElementById('btnStart').style.display = 'none';
+            init3D();
+            
+            const navContainer = document.getElementById('photo-nav');
+            for(let i = 0; i < 20; i++) {
+                const dot = document.createElement('div');
+                dot.className = 'nav-dot';
+                dot.id = `nav-dot-${i}`;
+                navContainer.appendChild(dot);
+            }
+
+            const video = document.getElementsByClassName('input_video')[0];
+            const canvas = document.getElementById('camera-preview');
+            const ctx = canvas.getContext('2d');
+            
+            const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+            hands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+
+            hands.onResults(results => {
+                ctx.clearRect(0,0,100,75); 
+                ctx.drawImage(results.image, 0, 0, 100, 75);
+
+                if (results.multiHandLandmarks.length === 2) {
+                    const h1 = results.multiHandLandmarks[0]; 
+                    const h2 = results.multiHandLandmarks[1];
+                    
+                    // Smart scroll with 2 hands
+                    const handDistance = Math.hypot(h1[9].x - h2[9].x, h1[9].y - h2[9].y);
+                    handSpeedMultiplier = 1 + Math.min(handDistance * 5, 3);
+                    
+                    const avgX = (h1[9].x + h2[9].x) / 2;
+                    handX = avgX * 2.0 - 0.5;
+                    handX = Math.max(0, Math.min(1, handX));
+                    
+                    const lm = h1;
+                    const tips = [8,12,16,20]; 
+                    const wrist = lm[0];
+                    let openDist = 0; 
+                    tips.forEach(i => openDist += Math.hypot(lm[i].x-wrist.x, lm[i].y-wrist.y));
+                    const avgDist = openDist / 4;
+                    const pinchDist = Math.hypot(lm[4].x-lm[8].x, lm[4].y-lm[8].y);
+                    
+                    // Check for HEART gesture (1 hand peace sign)
+                    const indexDist = Math.hypot(lm[8].x-wrist.x, lm[8].y-wrist.y);
+                    const middleDist = Math.hypot(lm[12].x-wrist.x, lm[12].y-wrist.y);
+                    const ringDist = Math.hypot(lm[16].x-wrist.x, lm[16].y-wrist.y);
+                    const pinkyDist = Math.hypot(lm[20].x-wrist.x, lm[20].y-wrist.y);
+                    
+                    // Peace sign: index and middle extended, ring and pinky folded
+                    if (indexDist > 0.25 && middleDist > 0.25 && ringDist < 0.2 && pinkyDist < 0.2) {
+                        state = 'HEART';
+                    } else if (avgDist < 0.25) { 
+                        state = 'LOGO'; 
+                    } else if (pinchDist < 0.05) {
+                        state = 'PHOTO'; 
+                    } else {
+                        state = 'EXPLODE'; 
+                    }
+                } 
+                else if(results.multiHandLandmarks.length > 0) {
+                    const lm = results.multiHandLandmarks[0];
+                    handX = lm[9].x; 
+                    const tips = [8,12,16,20]; 
+                    const wrist = lm[0];
+                    let openDist = 0; 
+                    tips.forEach(i => openDist += Math.hypot(lm[i].x-wrist.x, lm[i].y-wrist.y));
+                    const avgDist = openDist / 4;
+                    const pinchDist = Math.hypot(lm[4].x-lm[8].x, lm[4].y-lm[8].y);
+                    
+                    // Check for HEART gesture (peace sign: V shape)
+                    const indexDist = Math.hypot(lm[8].x-wrist.x, lm[8].y-wrist.y);
+                    const middleDist = Math.hypot(lm[12].x-wrist.x, lm[12].y-wrist.y);
+                    const ringDist = Math.hypot(lm[16].x-wrist.x, lm[16].y-wrist.y);
+                    const pinkyDist = Math.hypot(lm[20].x-wrist.x, lm[20].y-wrist.y);
+                    
+                    // Peace sign: index and middle extended, ring and pinky folded
+                    if (indexDist > 0.25 && middleDist > 0.25 && ringDist < 0.2 && pinkyDist < 0.2) {
+                        state = 'HEART';
+                    } else if (avgDist < 0.25) { 
+                        state = 'LOGO'; 
+                    } else if (pinchDist < 0.05) {
+                        state = 'PHOTO'; 
+                    } else {
+                        state = 'EXPLODE'; 
+                    }
+                } else {
+                    state = 'LOGO'; 
+                }
+            });
+
+            const cameraUtils = new Camera(video, {
+                onFrame: async () => { await hands.send({image: video}); }, 
+                width: 320, height: 240
+            });
+            cameraUtils.start();
+        }
+
+        window.addEventListener('resize', () => {
+            if(camera) { 
+                camera.aspect = window.innerWidth/window.innerHeight; 
+                camera.updateProjectionMatrix(); 
+                renderer.setSize(window.innerWidth, window.innerHeight); 
+            }
+        });
+    </script>
+</body>
+</html>
